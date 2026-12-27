@@ -1,0 +1,241 @@
+openapi: 3.0.3
+
+info:
+  title: دستیار سفر سایت
+  version: 2.0.0
+  description: |
+    ویجت گفتگوی سایت فقط **یک** درخواست دارد:
+
+    ```
+    POST /api/b2c/v1/assistant/chat
+    ```
+
+    **فرانت هیچ توکن یا کلیدی ست نمی‌کند** و کاربر هم لازم نیست وارد سایت شده باشد.
+    اتصال به سرویس هوش مصنوعی کاملاً سمت سرور است. تنها هدر لازم `Domain` است تا شعبه مشخص شود.
+
+    دستیار می‌تواند پرواز و اقامتگاه را جستجو کند، قیمت اتاق‌ها را بگوید و آب‌وهوای مقصد را اعلام کند.
+    رزرو و پرداخت انجام **نمی‌دهد**.
+
+    ---
+
+    ## روند کار
+
+    1. کاربر پیام می‌نویسد؛ پیام با `role: user` به انتهای تاریخچه اضافه می‌شود.
+    2. **کل تاریخچه** فرستاده می‌شود (سرور گفتگو را نگه نمی‌دارد).
+    3. متن `payload.reply` نمایش داده و با `role: assistant` به تاریخچه اضافه می‌شود.
+
+    ## قبل از هر ارسال، تاریخچه را آماده کنید
+
+    | قانون | مقدار |
+    |---|---|
+    | حداکثر تعداد پیام | ۱۲ (قدیمی‌ترها حذف شوند) |
+    | حداکثر طول هر پیام | ۱۵۰۰ نویسه، **پاسخ‌های دستیار هم** |
+    | آخرین پیام | حتماً `role: user` |
+    | ترتیب | قدیمی به جدید |
+    | نقش‌های مجاز | `user` و `assistant` |
+
+    پاسخ دستیار ممکن است بلندتر از ۱۵۰۰ نویسه باشد. آن را کامل نمایش دهید، ولی هنگام ارسال دوباره
+    کوتاهش کنید؛ وگرنه درخواست بعدی `422` می‌گیرد.
+
+    ```js
+    const messages = history
+      .slice(-12)
+      .map(({ role, content }) => ({ role, content: content.slice(0, 1500) }));
+
+    const res = await fetch(`${API_URL}/api/b2c/v1/assistant/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Domain: window.location.hostname,
+      },
+      body: JSON.stringify({ messages }),
+      signal: AbortSignal.timeout(90000),
+    });
+
+    const data = await res.json();
+
+    if (res.ok) {
+      history.push({ role: 'assistant', content: data.payload.reply });
+    } else {
+      showError(data.error.message);
+    }
+    ```
+
+    ## رابط کاربری
+
+    - پاسخ یک‌جا برمی‌گردد (استریم ندارد) و ممکن است بیش از یک دقیقه طول بکشد. مهلت درخواست دست‌کم **۹۰ ثانیه** باشد.
+    - تا رسیدن پاسخ دکمه‌ی ارسال غیرفعال و نشانگر «در حال نوشتن» نمایش داده شود.
+    - `reply` ممکن است Markdown داشته باشد. پاک‌سازی‌شده رندر شود و HTML خام اجرا نشود.
+    - داده‌ی آب‌وهوا از MET Norway است (CC BY 4.0). ذکر منبع را از متن پاسخ حذف نکنید.
+    - سقف: **۱۲ درخواست در دقیقه**.
+
+servers:
+  - url: https://gateway.ser2.ir
+    description: آدرس بک‌اند؛ با آدرس محیط خودتان عوض کنید.
+
+tags:
+  - name: گفتگوی سایت
+
+paths:
+  /api/b2c/v1/assistant/chat:
+    post:
+      tags: [گفتگوی سایت]
+      operationId: assistantChat
+      summary: ارسال گفتگو و گرفتن پاسخ دستیار
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Domain'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+            examples:
+              first:
+                summary: اولین پیام
+                value:
+                  messages:
+                    - { role: user, content: 'بلیط تهران به مشهد برای فردا چند است؟' }
+              followUp:
+                summary: ادامه‌ی گفتگو
+                value:
+                  messages:
+                    - { role: user, content: 'بلیط تهران به مشهد برای فردا چند است؟' }
+                    - { role: assistant, content: 'ارزان‌ترین پرواز فردا ساعت ۰۸:۳۰ است. ...' }
+                    - { role: user, content: 'هتل سه ستاره هم معرفی کن' }
+      responses:
+        '200':
+          description: پاسخ دستیار
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [payload, meta]
+                properties:
+                  payload:
+                    $ref: '#/components/schemas/ChatReply'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+              example:
+                payload: { reply: 'سه هتل سه ستاره در مشهد ...', tools: [search_hotels] }
+                meta: { timestamp: 1798270000 }
+        '404':
+          description: دستیار خاموش است. ویجت را پنهان کنید.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: { code: 404, message: 'دستیار فعال نیست.' }
+                meta: { timestamp: 1798270000 }
+        '422':
+          description: ورودی نامعتبر (تعداد، طول یا نقش پیام‌ها)، یا آخرین پیام از کاربر نیست.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: { code: 422, message: 'آخرین پیام باید از کاربر باشد.' }
+                meta: { timestamp: 1798270000 }
+        '429':
+          description: |
+            کمی بعد دوباره تلاش شود. دو قالب دارد و در هر دو `error.message` هست:
+
+            - دستیار مشغول است یا سرویس مدل سقف زده است.
+            - سقف ۱۲ درخواست در دقیقه پر شده است؛ `error.retry_after` زمان انتظار به ثانیه است.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Error'
+                  - $ref: '#/components/schemas/RateLimitError'
+        '503':
+          description: |
+            سرویس در دسترس نیست، برای این شعبه تنظیم نشده، یا پاسخ بیش از حد طول کشیده است.
+            متن `error.message` را نمایش دهید و امکان تلاش دوباره بدهید.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: { code: 503, message: 'دستیار در حال حاضر در دسترس نیست. کمی بعد دوباره تلاش کنید.' }
+                meta: { timestamp: 1798270000 }
+
+components:
+  parameters:
+    Domain:
+      name: Domain
+      in: header
+      required: true
+      description: دامنه‌ی سایت؛ شعبه از روی آن تعیین می‌شود.
+      schema: { type: string }
+      example: example.ir
+
+  schemas:
+    ChatRequest:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/ChatMessage'
+
+    ChatMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+          maxLength: 1500
+
+    ChatReply:
+      type: object
+      required: [reply, tools]
+      properties:
+        reply:
+          type: string
+          description: متن پاسخ (ممکن است Markdown باشد).
+        tools:
+          type: array
+          description: ابزارهایی که برای این پاسخ استفاده شده؛ فقط اطلاعی.
+          items:
+            type: string
+            enum: [search_flights, search_hotels, hotel_room_prices, weather_forecast]
+
+    Meta:
+      type: object
+      properties:
+        timestamp: { type: integer, description: زمان یونیکس }
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: integer }
+            message: { type: string }
+        meta:
+          $ref: '#/components/schemas/Meta'
+
+    RateLimitError:
+      type: object
+      description: قالب عمومی خطای سقف درخواست در پروژه
+      properties:
+        status: { type: boolean }
+        time: { type: integer }
+        error:
+          type: object
+          properties:
+            code: { type: integer }
+            message: { type: string }
+            retry_after: { type: integer, nullable: true }
+        support: { nullable: true, description: اطلاعات تماس پشتیبانی }
