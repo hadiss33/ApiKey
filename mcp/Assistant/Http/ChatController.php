@@ -5,6 +5,7 @@ namespace App\Services\Mcp\Assistant\Http;
 use App\Facades\ApiResponse;
 use App\Services\Mcp\Assistant\AssistantException;
 use App\Services\Mcp\Assistant\AssistantService;
+use App\Services\Mcp\McpIdentity;
 use Illuminate\Routing\Controller;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -20,7 +21,7 @@ class ChatController extends Controller
         }
 
         $messages = array_values(array_map(
-            fn (array $m) => ['role' => $m['role'], 'content' => $m['content']],
+            fn(array $m) => ['role' => $m['role'], 'content' => $m['content']],
             $request->validated('messages')
         ));
 
@@ -29,7 +30,8 @@ class ChatController extends Controller
         }
 
         try {
-            $answer = $this->assistant->answer($messages, (int) $request->attributes->get('branch'));
+            $who = McpIdentity::guest((int) $request->attributes->get('branch'));
+            $answer = $this->assistant->answer($messages, $who, $request);
         } catch (AssistantException $e) {
             return ApiResponse::error($e->getCode(), __($e->getMessage()));
         }

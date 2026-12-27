@@ -4,7 +4,7 @@
  * پیش‌فرض‌های ماژول MCP. مقدارهای پروژه در config/mcp.php؛ متدها و محدودیت‌ها در McpTools.php است.
  */
 return [
-    'enabled' => false,
+    'enabled' => true,
 
     'token_ttl_days' => 90,
     'max_tokens_per_operator' => 5,
@@ -16,7 +16,7 @@ return [
 
     // گفتگوی سایت (POST api/b2c/v1/assistant/chat)
     'assistant' => [
-        'enabled' => false,
+        'enabled' => true,
         'model' => 'irnoti-gemini-2.5-flash-lite',
         'timeout' => 25,        // هر تماس با مدل
         'max_seconds' => 45,    // کل گفتگو
@@ -27,7 +27,7 @@ return [
 
     // سرویس آب‌وهوا. خاموش تا وقتی دسترسی سرور به api.met.no مشخص شود
     'weather' => [
-        'enabled' => false,
+        'enabled' => true,
         'url' => 'https://api.met.no/weatherapi/locationforecast/2.0/compact',
         // شرط MET Norway؛ خالی = نام برنامه و APP_URL
         'user_agent' => null,

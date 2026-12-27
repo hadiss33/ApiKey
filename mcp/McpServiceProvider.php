@@ -3,6 +3,7 @@
 namespace App\Services\Mcp;
 
 use App\Services\Mcp\Assistant\AiChatClient;
+use App\Services\Mcp\Assistant\Http\OperatorChatController;
 use App\Services\Mcp\Assistant\IrnotiChatClient;
 use App\Services\Mcp\Http\McpController;
 use App\Services\Mcp\Http\TokenController;
@@ -24,7 +25,7 @@ class McpServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        $this->callAfterResolving('translator', fn ($translator) => $translator->getLoader()->addPath(__DIR__ . '/lang'));
+        $this->callAfterResolving('translator', fn($translator) => $translator->getLoader()->addPath(__DIR__ . '/lang'));
 
         // مایگریشن عمداً خودکار نیست: php artisan migrate --path=app/Services/Mcp/Database/migrations
 
@@ -37,6 +38,10 @@ class McpServiceProvider extends ServiceProvider
                 Route::post('/', 'store');
                 Route::delete('{id}', 'destroy')->whereNumber('id');
             });
+
+        // چت اپراتور پنل
+        Route::middleware(['console_api', 'authWithJwt', 'operator.branch', 'throttle:12,1'])
+            ->post('api/v2/mcp/chat', OperatorChatController::class);
 
         // سرور MCP: بدون دامنه/IP/JWT؛ احراز هویت فقط با توکن MCP داخل کنترلر
         Route::match(['GET', 'POST', 'DELETE'], 'api/v2/mcp', McpController::class);
